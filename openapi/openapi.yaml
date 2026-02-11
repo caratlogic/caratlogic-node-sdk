@@ -1,0 +1,313 @@
+openapi: 3.0.3
+info:
+  title: CaratLogic API
+  version: 1.0.0
+
+servers:
+  - url: https://api-dev.caratlogic.com
+    description: API Gateway (dev)
+
+paths:
+  /oauth/token:
+    post:
+      tags:
+        - Auth
+      summary: Get access token
+      security:
+        - basicAuth: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required:
+                - grant_type
+              properties:
+                grant_type:
+                  type: string
+                  enum: [client_credentials]
+      responses:
+        '200':
+          description: Token response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  access_token:
+                    type: string
+                  token_type:
+                    type: string
+                  expires_in:
+                    type: integer
+
+  /api/v1/inventory/gem:
+    get:
+      tags:
+        - Inventory
+      summary: Get gem inventory
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+          description: Page number
+        - name: limit
+          in: query
+          schema: { type: integer, default: 10, maximum: 1000 }
+          description: Items per page
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [gemId, gemType, caratWeight, createdAt, updatedAt, pricing.sellingPricePerCarat]
+          description: Sort field
+        - name: sortOrder
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
+          description: Sort order
+        - name: gemType
+          in: query
+          schema: { type: string }
+          description: Gem type(s)
+        - name: color
+          in: query
+          schema: { type: string }
+        - name: clarity
+          in: query
+          schema: { type: string }
+        - name: cut
+          in: query
+          schema: { type: string }
+        - name: origin
+          in: query
+          schema: { type: string }
+        - name: treatment
+          in: query
+          schema: { type: string }
+        - name: certificateType
+          in: query
+          schema: { type: string }
+        - name: warehouseType
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+          description: e.g. IN_STOCK, SOLD, MEMO
+        - name: stockType
+          in: query
+          schema: { type: string }
+          description: single, pair, parcel
+        - name: ownershipStatus
+          in: query
+          schema: { type: string }
+          description: e.g. OWNED, PARTNER_STORE, MEMO
+        - name: minCaratWeight
+          in: query
+          schema: { type: number }
+        - name: maxCaratWeight
+          in: query
+          schema: { type: number }
+        - name: minSellingPrice
+          in: query
+          schema: { type: number }
+        - name: maxSellingPrice
+          in: query
+          schema: { type: number }
+        - name: minGemsExpense
+          in: query
+          schema: { type: number }
+        - name: maxGemsExpense
+          in: query
+          schema: { type: number }
+        - name: minLength
+          in: query
+          schema: { type: number }
+        - name: maxLength
+          in: query
+          schema: { type: number }
+        - name: minBreadth
+          in: query
+          schema: { type: number }
+        - name: maxBreadth
+          in: query
+          schema: { type: number }
+        - name: minDepth
+          in: query
+          schema: { type: number }
+        - name: maxDepth
+          in: query
+          schema: { type: number }
+        - name: isActive
+          in: query
+          schema: { type: boolean }
+        - name: isArchive
+          in: query
+          schema: { type: boolean }
+        - name: archived
+          in: query
+          schema: { type: boolean }
+        - name: associatedEntity
+          in: query
+          schema: { type: string }
+        - name: supplier
+          in: query
+          schema: { type: string }
+          description: MongoDB ObjectId
+        - name: search
+          in: query
+          schema: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Gem inventory list
+          content:
+            application/json:
+              schema: { type: object }
+
+  /api/v1/inventory/diamond:
+    get:
+      tags:
+        - Inventory
+      summary: Get diamond inventory
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 10, maximum: 1000 }
+        - name: sortBy
+          in: query
+          schema:
+            type: string
+            enum: [diamondId, shape, caratWeight, createdAt, updatedAt, pricing.sellingPricePerCarat, clarity, cut]
+        - name: sortOrder
+          in: query
+          schema: { type: string, enum: [asc, desc], default: desc }
+        - name: shape
+          in: query
+          schema: { type: string }
+        - name: clarity
+          in: query
+          schema: { type: string }
+        - name: cut
+          in: query
+          schema: { type: string }
+        - name: polish
+          in: query
+          schema: { type: string }
+        - name: symmetry
+          in: query
+          schema: { type: string }
+        - name: colorGrade
+          in: query
+          schema: { type: string }
+        - name: fancyColor
+          in: query
+          schema: { type: string }
+        - name: treatment
+          in: query
+          schema: { type: string }
+        - name: certificateType
+          in: query
+          schema: { type: string }
+        - name: warehouseType
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: stockType
+          in: query
+          schema: { type: string }
+        - name: ownershipStatus
+          in: query
+          schema: { type: string }
+        - name: minCaratWeight
+          in: query
+          schema: { type: number }
+        - name: maxCaratWeight
+          in: query
+          schema: { type: number }
+        - name: minSellingPrice
+          in: query
+          schema: { type: number }
+        - name: maxSellingPrice
+          in: query
+          schema: { type: number }
+        - name: minDiamondExpense
+          in: query
+          schema: { type: number }
+        - name: maxDiamondExpense
+          in: query
+          schema: { type: number }
+        - name: minDepthPercentage
+          in: query
+          schema: { type: number }
+        - name: maxDepthPercentage
+          in: query
+          schema: { type: number }
+        - name: minTablePercentage
+          in: query
+          schema: { type: number }
+        - name: maxTablePercentage
+          in: query
+          schema: { type: number }
+        - name: minLength
+          in: query
+          schema: { type: number }
+        - name: maxLength
+          in: query
+          schema: { type: number }
+        - name: minBreadth
+          in: query
+          schema: { type: number }
+        - name: maxBreadth
+          in: query
+          schema: { type: number }
+        - name: minDepth
+          in: query
+          schema: { type: number }
+        - name: maxDepth
+          in: query
+          schema: { type: number }
+        - name: isActive
+          in: query
+          schema: { type: boolean }
+        - name: isArchive
+          in: query
+          schema: { type: boolean }
+        - name: archived
+          in: query
+          schema: { type: boolean }
+        - name: associatedEntity
+          in: query
+          schema: { type: string }
+        - name: supplier
+          in: query
+          schema: { type: string }
+        - name: search
+          in: query
+          schema: { type: string, maxLength: 200 }
+      responses:
+        '200':
+          description: Diamond inventory list
+          content:
+            application/json:
+              schema: { type: object }
+
+components:
+  securitySchemes:
+    basicAuth:
+      type: http
+      scheme: basic
+      description: client_id as username, client_secret as password
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
