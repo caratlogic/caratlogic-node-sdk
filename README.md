@@ -41,8 +41,75 @@ const token = await client.getAccessToken();
 
 ### Query parameters
 
-- `getGems(params?)` – accepts optional `GetGemsParams` (pagination, filters, ranges, etc.).
-- `getDiamonds(params?)` – accepts optional `GetDiamondsParams`.
+#### getGems(params?)
+
+Optional `GetGemsParams`:
+
+| Param | Type | Description |
+|-------|------|-------------|
+| `page` | number | Page number |
+| `limit` | number | Page size |
+| `sortBy` | `'gemId' \| 'gemType' \| 'caratWeight' \| 'createdAt' \| 'updatedAt' \| 'pricing.sellingPricePerCarat'` | Sort field |
+| `sortOrder` | `'asc' \| 'desc'` | Sort direction |
+| `gemType` | string | Filter by gem type |
+| `color` | string | Filter by color |
+| `clarity` | string | Filter by clarity |
+| `cut` | string | Filter by cut |
+| `origin` | string | Filter by origin |
+| `treatment` | string | Filter by treatment |
+| `certificateType` | string | Filter by certificate type |
+| `warehouseType` | string | Filter by warehouse type |
+| `status` | string | Filter by status |
+| `stockType` | string | Filter by stock type |
+| `ownershipStatus` | string | Filter by ownership status |
+| `minCaratWeight`, `maxCaratWeight` | number | Carat weight range |
+| `minSellingPrice`, `maxSellingPrice` | number | Selling price range |
+| `minGemsExpense`, `maxGemsExpense` | number | Gems expense range |
+| `minLength`, `maxLength` | number | Length range |
+| `minBreadth`, `maxBreadth` | number | Breadth range |
+| `minDepth`, `maxDepth` | number | Depth range |
+| `isActive` | boolean | Filter by active |
+| `isArchive`, `archived` | boolean | Filter by archived |
+| `associatedEntity` | string | Filter by associated entity |
+| `supplier` | string | Filter by supplier |
+| `search` | string | Search query |
+
+#### getDiamonds(params?)
+
+Optional `GetDiamondsParams`:
+
+| Param | Type | Description |
+|-------|------|-------------|
+| `page` | number | Page number |
+| `limit` | number | Page size |
+| `sortBy` | `'diamondId' \| 'shape' \| 'caratWeight' \| 'createdAt' \| 'updatedAt' \| 'pricing.sellingPricePerCarat' \| 'clarity' \| 'cut'` | Sort field |
+| `sortOrder` | `'asc' \| 'desc'` | Sort direction |
+| `shape` | string | Filter by shape |
+| `clarity` | string | Filter by clarity |
+| `cut` | string | Filter by cut |
+| `polish` | string | Filter by polish |
+| `symmetry` | string | Filter by symmetry |
+| `colorGrade` | string | Filter by color grade |
+| `fancyColor` | string | Filter by fancy color |
+| `treatment` | string | Filter by treatment |
+| `certificateType` | string | Filter by certificate type |
+| `warehouseType` | string | Filter by warehouse type |
+| `status` | string | Filter by status |
+| `stockType` | string | Filter by stock type |
+| `ownershipStatus` | string | Filter by ownership status |
+| `minCaratWeight`, `maxCaratWeight` | number | Carat weight range |
+| `minSellingPrice`, `maxSellingPrice` | number | Selling price range |
+| `minDiamondExpense`, `maxDiamondExpense` | number | Diamond expense range |
+| `minDepthPercentage`, `maxDepthPercentage` | number | Depth % range |
+| `minTablePercentage`, `maxTablePercentage` | number | Table % range |
+| `minLength`, `maxLength` | number | Length range |
+| `minBreadth`, `maxBreadth` | number | Breadth range |
+| `minDepth`, `maxDepth` | number | Depth range |
+| `isActive` | boolean | Filter by active |
+| `isArchive`, `archived` | boolean | Filter by archived |
+| `associatedEntity` | string | Filter by associated entity |
+| `supplier` | string | Filter by supplier |
+| `search` | string | Search query |
 
 ## Development
 

@@ -130,7 +130,7 @@ export class CaratLogicClient {
       `${this.clientId}:${this.clientSecret}`,
       'utf8'
     ).toString('base64');
-    const response = await axios.post<TokenResponse>(
+    const response = await axios.post<{ data: TokenResponse }>(
       url,
       new URLSearchParams({ grant_type: 'client_credentials' }).toString(),
       {
@@ -140,7 +140,7 @@ export class CaratLogicClient {
         },
       }
     );
-    const data = response.data;
+    const data = response.data.data;
     const expires_in = data.expires_in ?? 0;
     this.tokenCache = {
       access_token: data.access_token ?? '',

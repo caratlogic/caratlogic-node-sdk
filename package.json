@@ -3,10 +3,18 @@
   "version": "1.0.0",
   "description": "CaratLogic API client for Node.js",
   "main": "dist/src/index.js",
+  "module": "dist/esm/src/index.js",
   "types": "dist/src/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/esm/src/index.js",
+      "require": "./dist/src/index.js",
+      "types": "./dist/src/index.d.ts"
+    }
+  },
   "scripts": {
     "generate": "openapi --input openapi/openapi.yaml --output generated --client axios",
-    "build": "npm run generate && tsc",
+    "build": "npm run generate && tsc && tsc -p tsconfig.esm.json",
     "prepublishOnly": "npm run build"
   },
   "keywords": ["caratlogic", "api", "sdk"],
