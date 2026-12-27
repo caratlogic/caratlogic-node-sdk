@@ -2,18 +2,152 @@ openapi: 3.0.3
 info:
   title: CaratLogic API
   version: 1.0.0
+  contact:
+    name: CaratLogic
+    email: hello@caratlogic.com
+    url: https://caratlogic.com/contact-us
+  termsOfService: https://caratlogic.com/terms
+  x-logo:
+    url: https://caratlogic.com/logo-full.png
+    altText: CaratLogic
+    href: https://caratlogic.com
+  description: |
+    Connect a website or system to CaratLogic: read live diamond and gem inventory, and place stones on hold.
+
+    # Quick start
+
+    You need a **client ID** and **client secret**. An admin of the CaratLogic account creates them as an API key, chooses what the key can access, and shares them with you.
+    In these docs, the **account owner** is the business whose CaratLogic account the key belongs to.
+
+    **1. Get an access token**
+
+    ```bash
+    curl https://api-dev.caratlogic.com/oauth/token \
+      -u "$CLIENT_ID:$CLIENT_SECRET" \
+      -d grant_type=client_credentials
+    ```
+
+    **2. Call the API with it**
+
+    ```bash
+    curl "https://api-dev.caratlogic.com/api/v1/inventory/diamond?status=in_stock&limit=20" \
+      -H "Authorization: Bearer $ACCESS_TOKEN"
+    ```
+
+    # Authentication
+
+    The API uses the OAuth 2.0 **client credentials** flow. Exchange your client ID and secret for an access token,
+    then send the token in the `Authorization: Bearer` header of every other request.
+
+    - A token works until `expires_in` seconds have passed. There is no refresh token: request a new token instead.
+    - Reuse one token for all your requests. Token requests have their own, lower rate limit.
+    - Call the API from your server only. Anyone who has your client secret can act as you, so never put it in a web page or mobile app.
+
+    # What your API key can access
+
+    The account owner chooses, for each API key:
+
+    - **Which endpoints it can call.** Any other endpoint returns `403`.
+    - **Which stones it can see.** Any other stone is missing from lists and returns `404`.
+    - **Which fields it receives.** Fields that are not shared are left out of the response, so treat every field except
+      the stock ID (`diamondId` or `gemId`) as optional. A shared field with no value is also left out, or is `null`.
+
+    You can filter and sort only by fields your key receives. Anything else returns `400` and names the parameter.
+
+    # Filtering
+
+    Different filters are combined with **AND**. To match any of several values, repeat the parameter:
+
+    ```
+    ?shape=Round&shape=Oval&minCaratWeight=1
+    ```
+
+    This returns stones that are Round **or** Oval, **and** at least 1 carat. Ranges (`min…` and `max…`) include both ends.
+
+    # Pagination
+
+    Lists are returned in pages. Use `page` (from 1) and `limit` (10 by default), and continue while
+    `pagination.hasNextPage` is `true`. Stone lists and hold lists name their totals differently, as shown on each endpoint.
+
+    # Rate limits
+
+    | Requests | Counted per | Burst | Sustained |
+    |---|---|---|---|
+    | `POST /oauth/token` | IP address | 10 | 10 per minute |
+    | Everything else | API key | 100 | 100 per minute |
+
+    Your allowance refills continuously. Rate-limited endpoints send `RateLimit-Limit` and `RateLimit-Remaining` headers.
+    Over the limit you get `429`, with a `Retry-After` header that says how many seconds to wait.
+
+    # Errors
+
+    Every error has the same JSON body:
+
+    ```json
+    {
+      "code": "IMS-40403",
+      "description": "Gem inventory not found",
+      "timestamp": "2026-12-27T10:15:30.000Z",
+      "transactionId": "tx-1798366530000-k3j9x2m1p"
+    }
+    ```
+
+    Use the HTTP status and `code` in your program. `description` is for people, and its wording can change.
+
+    | Status | Meaning | What to do |
+    |---|---|---|
+    | `400` | The request is invalid, or the action is not possible | Correct the request |
+    | `401` | The credentials or token are missing, wrong or expired | Get a new token |
+    | `403` | Your API key is not allowed to do this | Ask the account owner for access |
+    | `404` | It does not exist, or is not shared with your API key | Check the ID |
+    | `429` | Too many requests | Wait for `Retry-After` seconds |
+    | `500` | Unexpected error | Try again later |
+    | `502`, `504` | The service is unavailable or too slow | Try again later |
+
+    **Retrying a hold:** after a `500`, `502` or `504` from *Place a hold* or *Release a hold*, the action may still have
+    gone through. List your holds before you try again.
+
+    # Transaction IDs
+
+    Every response has an `X-CL-TransactionId` header, and errors repeat it in the body. Quote it when you report a problem.
+    You can set your own by sending the same header: up to 64 letters, digits, `.`, `_` or `-`.
 
 servers:
   - url: https://api-dev.caratlogic.com
-    description: API Gateway (dev)
+    description: Development
+
+tags:
+  - name: Auth
+    x-displayName: Access token
+    description: Exchange your client ID and secret for an access token.
+  - name: Inventory
+    description: Diamonds and gems shared with your API key.
+  - name: Holds
+    description: |
+      A hold reserves stones for you for a number of days, so nobody else can buy them. You see only the holds placed with your own API key.
+
+      | Status | Meaning |
+      |---|---|
+      | `ACTIVE` | At least one stone is still on hold |
+      | `RELEASED` | Closed: you or the account owner released it, or it expired |
+      | `INVOICED` | Closed, with at least one stone invoiced |
+      | `MEMO_OUT` | Closed, with stones sent out on memo and none invoiced |
+
+      A hold that reaches `expiresAt` is released automatically.
+
+security:
+  - bearerAuth: []
 
 paths:
   /oauth/token:
     post:
       operationId: getToken
-      tags:
-        - Auth
-      summary: Get access token
+      tags: [Auth]
+      summary: Get an access token
+      description: |
+        Send your client ID and secret with HTTP Basic authentication: the client ID is the username and the client secret is the password.
+
+        The body must be form-encoded, as OAuth 2.0 requires.
       security:
         - basicAuth: []
       requestBody:
@@ -21,465 +155,1515 @@ paths:
         content:
           application/x-www-form-urlencoded:
             schema:
-              type: object
-              required:
-                - grant_type
-              properties:
-                grant_type:
-                  type: string
-                  enum: [client_credentials]
+              $ref: '#/components/schemas/TokenRequest'
+            example:
+              grant_type: client_credentials
       responses:
         '200':
-          description: Token response
+          description: Access token
+          headers:
+            Cache-Control:
+              description: Always `no-store`. Tokens must not be cached by proxies.
+              schema: { type: string, example: no-store }
+            X-CL-TransactionId: { $ref: '#/components/headers/TransactionId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  access_token:
-                    type: string
-                  token_type:
-                    type: string
-                  expires_in:
-                    type: integer
-
-  /api/v1/inventory/gem:
-    get:
-      operationId: listGems
-      tags:
-        - Inventory
-      summary: Get gem inventory
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: page
-          in: query
-          schema: { type: integer, default: 1 }
-          description: Page number
-        - name: limit
-          in: query
-          schema: { type: integer, default: 10, maximum: 1000 }
-          description: Items per page
-        - name: sortBy
-          in: query
-          schema:
-            type: string
-            enum: [gemId, gemType, caratWeight, createdAt, updatedAt, pricing.sellingPricePerCarat]
-          description: Sort field
-        - name: sortOrder
-          in: query
-          schema: { type: string, enum: [asc, desc], default: desc }
-          description: Sort order
-        - name: gemType
-          in: query
-          schema: { type: string }
-          description: Gem type(s)
-        - name: color
-          in: query
-          schema: { type: string }
-        - name: clarity
-          in: query
-          schema: { type: string }
-        - name: cut
-          in: query
-          schema: { type: string }
-        - name: origin
-          in: query
-          schema: { type: string }
-        - name: treatment
-          in: query
-          schema: { type: string }
-        - name: certificateType
-          in: query
-          schema: { type: string }
-        - name: warehouseType
-          in: query
-          schema: { type: string }
-        - name: status
-          in: query
-          schema: { type: string }
-          description: e.g. IN_STOCK, SOLD, MEMO
-        - name: stockType
-          in: query
-          schema: { type: string }
-          description: single, pair, parcel
-        - name: ownershipStatus
-          in: query
-          schema: { type: string }
-          description: e.g. OWNED, PARTNER_STORE, MEMO
-        - name: minCaratWeight
-          in: query
-          schema: { type: number }
-        - name: maxCaratWeight
-          in: query
-          schema: { type: number }
-        - name: minSellingPrice
-          in: query
-          schema: { type: number }
-        - name: maxSellingPrice
-          in: query
-          schema: { type: number }
-        - name: minGemsExpense
-          in: query
-          schema: { type: number }
-        - name: maxGemsExpense
-          in: query
-          schema: { type: number }
-        - name: minLength
-          in: query
-          schema: { type: number }
-        - name: maxLength
-          in: query
-          schema: { type: number }
-        - name: minBreadth
-          in: query
-          schema: { type: number }
-        - name: maxBreadth
-          in: query
-          schema: { type: number }
-        - name: minDepth
-          in: query
-          schema: { type: number }
-        - name: maxDepth
-          in: query
-          schema: { type: number }
-        - name: isActive
-          in: query
-          schema: { type: boolean }
-        - name: isArchive
-          in: query
-          schema: { type: boolean }
-        - name: archived
-          in: query
-          schema: { type: boolean }
-        - name: associatedEntity
-          in: query
-          schema: { type: string }
-        - name: supplier
-          in: query
-          schema: { type: string }
-          description: MongoDB ObjectId
-        - name: search
-          in: query
-          schema: { type: string, maxLength: 200 }
-      responses:
-        '200':
-          description: Gem inventory list
+                $ref: '#/components/schemas/Token'
+        '400':
+          description: The request is invalid, or the CaratLogic account cannot be used
           content:
             application/json:
-              schema: { type: object }
-
-  /api/v1/inventory/gem/{stockId}:
-    get:
-      operationId: getGem
-      tags:
-        - Inventory
-      summary: Get one gem by stock ID
-      security:
-        - bearerAuth: []
-      parameters:
-        - name: stockId
-          in: path
-          required: true
-          schema: { type: string }
-          description: Stock ID
-      responses:
-        '200':
-          description: Gem
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                grantType:
+                  summary: Missing grant type
+                  value:
+                    code: VALIDATION_ERROR
+                    description: '"grant_type" is required'
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+                noSubscription:
+                  summary: Account has no active subscription
+                  value:
+                    code: CL-40035
+                    description: No active subscription found
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+                notApproved:
+                  summary: CaratLogic account not approved
+                  value:
+                    code: CL-40033
+                    description: Tenant is not approved
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+        '401':
+          description: The credentials are missing or wrong
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                wrongSecret:
+                  summary: Wrong client secret
+                  value:
+                    code: CL-40105
+                    description: Invalid client ID or secret key
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+                missing:
+                  summary: No credentials sent
+                  value:
+                    code: UNAUTHORIZED
+                    description: Missing or invalid Authorization header
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+        '403':
+          description: The API key or the CaratLogic account is disabled
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                disabled:
+                  summary: API key disabled
+                  value:
+                    code: CL-40306
+                    description: Client API is inactive
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+                expired:
+                  summary: API key expired
+                  value:
+                    code: CL-40307
+                    description: Client API key has expired
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+                accountInactive:
+                  summary: CaratLogic account inactive
+                  value:
+                    code: CL-40301
+                    description: User is inactive
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
         '404':
-          description: No such gem, or this API key does not share it
+          description: The client ID does not exist
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                code: CL-40406
+                description: Client API not found
+                timestamp: '2026-12-27T10:15:30.000Z'
+                transactionId: tx-1798366530000-k3j9x2m1p
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+      x-codeSamples:
+        - lang: Shell
+          label: cURL
+          source: |
+            curl https://api-dev.caratlogic.com/oauth/token \
+              -u "$CLIENT_ID:$CLIENT_SECRET" \
+              -d grant_type=client_credentials
+        - lang: JavaScript
+          label: Node.js SDK
+          source: |
+            import { CaratLogicClient } from '@caratlogic/node-sdk';
+
+            // The SDK gets and renews tokens for you
+            const client = new CaratLogicClient({
+              baseUrl: 'https://api-dev.caratlogic.com',
+              clientId: process.env.CLIENT_ID,
+              clientSecret: process.env.CLIENT_SECRET,
+            });
 
   /api/v1/inventory/diamond:
     get:
       operationId: listDiamonds
-      tags:
-        - Inventory
-      summary: Get diamond inventory
-      security:
-        - bearerAuth: []
+      tags: [Inventory]
+      summary: List diamonds
+      description: |
+        Returns the diamonds shared with your API key, newest first.
+
+        Without a `status` filter the list can include stones that are sold, on hold or out on memo.
+        Send `status=in_stock` to get only the stones available now.
       parameters:
-        - name: page
-          in: query
-          schema: { type: integer, default: 1 }
-        - name: limit
-          in: query
-          schema: { type: integer, default: 10, maximum: 1000 }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/StoneLimit'
         - name: sortBy
           in: query
+          description: |
+            Field to sort by. `pricing.sellingPricePerCarat` is available only for some API keys.
           schema:
             type: string
-            enum: [diamondId, shape, caratWeight, createdAt, updatedAt, pricing.sellingPricePerCarat, clarity, cut]
-        - name: sortOrder
+            enum: [createdAt, updatedAt, diamondId, shape, caratWeight, totalCarat, clarity, cut, pricing.sellingPricePerCarat]
+            default: createdAt
+        - $ref: '#/components/parameters/SortOrder'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/StockIds'
+        - $ref: '#/components/parameters/Status'
+        - $ref: '#/components/parameters/StockTypeFilter'
+        - name: diamondType
           in: query
-          schema: { type: string, enum: [asc, desc], default: desc }
-        - name: shape
-          in: query
-          schema: { type: string }
-        - name: clarity
-          in: query
-          schema: { type: string }
-        - name: cut
-          in: query
-          schema: { type: string }
-        - name: polish
-          in: query
-          schema: { type: string }
-        - name: symmetry
-          in: query
-          schema: { type: string }
+          description: Natural or lab-grown. Takes one value.
+          schema: { $ref: '#/components/schemas/DiamondType' }
+        - $ref: '#/components/parameters/Shape'
         - name: colorGrade
           in: query
-          schema: { type: string }
+          description: Colour grade of a white diamond. Case does not matter.
+          schema: { type: array, items: { type: string, maxLength: 10 }, example: [D, E] }
         - name: fancyColor
           in: query
-          schema: { type: string }
-        - name: treatment
+          description: Colour of a fancy colour diamond. Case does not matter.
+          schema: { type: array, items: { type: string, maxLength: 50 }, example: [Yellow] }
+        - name: clarity
           in: query
-          schema: { type: string }
-        - name: certificateType
+          description: Clarity grade. Exact match, including case.
+          schema: { type: array, items: { type: string, maxLength: 20 }, example: [VS1, VS2] }
+        - name: cut
           in: query
-          schema: { type: string }
-        - name: warehouseType
+          description: Cut grade. Exact match, including case.
+          schema: { type: array, items: { type: string, maxLength: 20 }, example: [Excellent] }
+        - name: polish
           in: query
-          schema: { type: string }
-        - name: status
+          description: Polish grade. Exact match, including case.
+          schema: { type: array, items: { type: string, maxLength: 20 }, example: [Excellent] }
+        - name: symmetry
           in: query
-          schema: { type: string }
-        - name: stockType
+          description: Symmetry grade. Exact match, including case.
+          schema: { type: array, items: { type: string, maxLength: 20 }, example: [Excellent] }
+        - name: fluorescence
           in: query
-          schema: { type: string }
-        - name: ownershipStatus
-          in: query
-          schema: { type: string }
-        - name: minCaratWeight
-          in: query
-          schema: { type: number }
-        - name: maxCaratWeight
-          in: query
-          schema: { type: number }
-        - name: minSellingPrice
-          in: query
-          schema: { type: number }
-        - name: maxSellingPrice
-          in: query
-          schema: { type: number }
-        - name: minDiamondExpense
-          in: query
-          schema: { type: number }
-        - name: maxDiamondExpense
-          in: query
-          schema: { type: number }
+          description: Fluorescence intensity contains this text. Case does not matter.
+          schema: { type: array, items: { type: string, maxLength: 100 }, example: [None] }
+        - $ref: '#/components/parameters/CertificateType'
+        - $ref: '#/components/parameters/CertificateValue'
+        - $ref: '#/components/parameters/MinCaratWeight'
+        - $ref: '#/components/parameters/MaxCaratWeight'
+        - $ref: '#/components/parameters/MinTotalCarat'
+        - $ref: '#/components/parameters/MaxTotalCarat'
         - name: minDepthPercentage
           in: query
-          schema: { type: number }
+          description: Lowest depth percentage.
+          schema: { type: number, minimum: 0, maximum: 100 }
         - name: maxDepthPercentage
           in: query
-          schema: { type: number }
+          description: Highest depth percentage.
+          schema: { type: number, minimum: 0, maximum: 100 }
         - name: minTablePercentage
           in: query
-          schema: { type: number }
+          description: Lowest table percentage.
+          schema: { type: number, minimum: 0, maximum: 100 }
         - name: maxTablePercentage
           in: query
-          schema: { type: number }
-        - name: minLength
+          description: Highest table percentage.
+          schema: { type: number, minimum: 0, maximum: 100 }
+        - name: minRatio
           in: query
-          schema: { type: number }
-        - name: maxLength
+          description: Lowest length-to-width ratio.
+          schema: { type: number, minimum: 0 }
+        - name: maxRatio
           in: query
-          schema: { type: number }
-        - name: minBreadth
-          in: query
-          schema: { type: number }
-        - name: maxBreadth
-          in: query
-          schema: { type: number }
-        - name: minDepth
-          in: query
-          schema: { type: number }
-        - name: maxDepth
-          in: query
-          schema: { type: number }
-        - name: isActive
-          in: query
-          schema: { type: boolean }
-        - name: isArchive
-          in: query
-          schema: { type: boolean }
-        - name: archived
-          in: query
-          schema: { type: boolean }
-        - name: associatedEntity
-          in: query
-          schema: { type: string }
-        - name: supplier
-          in: query
-          schema: { type: string }
-        - name: search
-          in: query
-          schema: { type: string, maxLength: 200 }
+          description: Highest length-to-width ratio.
+          schema: { type: number, minimum: 0 }
+        - $ref: '#/components/parameters/MinLength'
+        - $ref: '#/components/parameters/MaxLength'
+        - $ref: '#/components/parameters/MinBreadth'
+        - $ref: '#/components/parameters/MaxBreadth'
+        - $ref: '#/components/parameters/MinDepth'
+        - $ref: '#/components/parameters/MaxDepth'
+        - $ref: '#/components/parameters/CreatedAtFrom'
+        - $ref: '#/components/parameters/CreatedAtTo'
+        - $ref: '#/components/parameters/UpdatedAtFrom'
+        - $ref: '#/components/parameters/UpdatedAtTo'
       responses:
         '200':
-          description: Diamond inventory list
+          description: A page of diamonds
+          headers:
+            X-CL-TransactionId: { $ref: '#/components/headers/TransactionId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: '#/components/schemas/DiamondListResponse' }
+        '400': { $ref: '#/components/responses/InvalidStoneQuery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+      x-codeSamples:
+        - lang: Shell
+          label: cURL
+          source: |
+            curl "https://api-dev.caratlogic.com/api/v1/inventory/diamond?status=in_stock&shape=Round&shape=Oval&minCaratWeight=1&limit=20" \
+              -H "Authorization: Bearer $ACCESS_TOKEN"
+        - lang: JavaScript
+          label: Node.js SDK
+          source: |
+            const { data } = await client.inventory.listDiamonds({
+              status: ['in_stock'],
+              shape: ['Round', 'Oval'],
+              minCaratWeight: 1,
+              limit: 20,
+            });
+            console.log(data.diamonds, data.pagination.total);
 
   /api/v1/inventory/diamond/{stockId}:
     get:
       operationId: getDiamond
-      tags:
-        - Inventory
-      summary: Get one diamond by stock ID
-      security:
-        - bearerAuth: []
+      tags: [Inventory]
+      summary: Get a diamond
+      description: Returns one diamond by its stock ID, with the same fields as the list.
       parameters:
-        - name: stockId
-          in: path
-          required: true
-          schema: { type: string }
-          description: Stock ID
+        - $ref: '#/components/parameters/StockId'
       responses:
         '200':
-          description: Diamond
+          description: The diamond
+          headers:
+            X-CL-TransactionId: { $ref: '#/components/headers/TransactionId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: '#/components/schemas/DiamondResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404':
-          description: No such diamond, or this API key does not share it
+          description: The diamond does not exist, or is not shared with your API key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                code: IMS-40405
+                description: Diamond inventory not found
+                timestamp: '2026-12-27T10:15:30.000Z'
+                transactionId: tx-1798366530000-k3j9x2m1p
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+      x-codeSamples:
+        - lang: Shell
+          label: cURL
+          source: |
+            curl https://api-dev.caratlogic.com/api/v1/inventory/diamond/BX1564 \
+              -H "Authorization: Bearer $ACCESS_TOKEN"
+        - lang: JavaScript
+          label: Node.js SDK
+          source: |
+            const { data: diamond } = await client.inventory.getDiamond({ stockId: 'BX1564' });
+
+  /api/v1/inventory/gem:
+    get:
+      operationId: listGems
+      tags: [Inventory]
+      summary: List gems
+      description: |
+        Returns the gems shared with your API key, newest first.
+
+        Without a `status` filter the list can include stones that are sold, on hold or out on memo.
+        Send `status=in_stock` to get only the stones available now.
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/StoneLimit'
+        - name: sortBy
+          in: query
+          description: |
+            Field to sort by. `pricing.sellingPricePerCarat` is available only for some API keys.
+          schema:
+            type: string
+            enum: [createdAt, updatedAt, gemId, gemType, caratWeight, totalCarat, pricing.sellingPricePerCarat]
+            default: createdAt
+        - $ref: '#/components/parameters/SortOrder'
+        - $ref: '#/components/parameters/Search'
+        - $ref: '#/components/parameters/StockIds'
+        - $ref: '#/components/parameters/Status'
+        - $ref: '#/components/parameters/StockTypeFilter'
+        - name: gemType
+          in: query
+          description: Gem type contains this text. Case does not matter.
+          schema: { type: array, items: { type: string, maxLength: 100 }, example: [Ruby] }
+        - $ref: '#/components/parameters/Shape'
+        - name: color
+          in: query
+          description: Colour. Case does not matter.
+          schema: { type: array, items: { type: string, maxLength: 100 }, example: [Red] }
+        - name: clarity
+          in: query
+          description: Quality grade. Exact match, including case.
+          schema: { type: array, items: { type: string, maxLength: 100 } }
+        - name: originCountry
+          in: query
+          description: Country of origin contains this text. Case does not matter.
+          schema: { type: array, items: { type: string, maxLength: 100 }, example: [Mozambique] }
+        - name: treatment
+          in: query
+          description: Treatment. Exact match, including case.
+          schema: { type: array, items: { type: string }, example: [Heated] }
+        - name: treatmentNotes
+          in: query
+          description: Treatment notes contain this text. Case does not matter.
+          schema: { type: array, items: { type: string, maxLength: 1000 } }
+        - $ref: '#/components/parameters/CertificateType'
+        - $ref: '#/components/parameters/CertificateValue'
+        - $ref: '#/components/parameters/MinCaratWeight'
+        - $ref: '#/components/parameters/MaxCaratWeight'
+        - $ref: '#/components/parameters/MinTotalCarat'
+        - $ref: '#/components/parameters/MaxTotalCarat'
+        - $ref: '#/components/parameters/MinLength'
+        - $ref: '#/components/parameters/MaxLength'
+        - $ref: '#/components/parameters/MinBreadth'
+        - $ref: '#/components/parameters/MaxBreadth'
+        - $ref: '#/components/parameters/MinDepth'
+        - $ref: '#/components/parameters/MaxDepth'
+        - $ref: '#/components/parameters/CreatedAtFrom'
+        - $ref: '#/components/parameters/CreatedAtTo'
+        - $ref: '#/components/parameters/UpdatedAtFrom'
+        - $ref: '#/components/parameters/UpdatedAtTo'
+      responses:
+        '200':
+          description: A page of gems
+          headers:
+            X-CL-TransactionId: { $ref: '#/components/headers/TransactionId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GemListResponse' }
+        '400': { $ref: '#/components/responses/InvalidStoneQuery' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+      x-codeSamples:
+        - lang: Shell
+          label: cURL
+          source: |
+            curl "https://api-dev.caratlogic.com/api/v1/inventory/gem?status=in_stock&gemType=Ruby&minCaratWeight=1&limit=20" \
+              -H "Authorization: Bearer $ACCESS_TOKEN"
+        - lang: JavaScript
+          label: Node.js SDK
+          source: |
+            const { data } = await client.inventory.listGems({
+              status: ['in_stock'],
+              gemType: ['Ruby'],
+              minCaratWeight: 1,
+              limit: 20,
+            });
+            console.log(data.gems, data.pagination.total);
+
+  /api/v1/inventory/gem/{stockId}:
+    get:
+      operationId: getGem
+      tags: [Inventory]
+      summary: Get a gem
+      description: Returns one gem by its stock ID, with the same fields as the list.
+      parameters:
+        - $ref: '#/components/parameters/StockId'
+      responses:
+        '200':
+          description: The gem
+          headers:
+            X-CL-TransactionId: { $ref: '#/components/headers/TransactionId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GemResponse' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404':
+          description: The gem does not exist, or is not shared with your API key
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                code: IMS-40403
+                description: Gem inventory not found
+                timestamp: '2026-12-27T10:15:30.000Z'
+                transactionId: tx-1798366530000-k3j9x2m1p
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+      x-codeSamples:
+        - lang: Shell
+          label: cURL
+          source: |
+            curl https://api-dev.caratlogic.com/api/v1/inventory/gem/RB2041 \
+              -H "Authorization: Bearer $ACCESS_TOKEN"
+        - lang: JavaScript
+          label: Node.js SDK
+          source: |
+            const { data: gem } = await client.inventory.getGem({ stockId: 'RB2041' });
 
   /api/v1/inventory/holds:
     get:
       operationId: listHolds
-      tags:
-        - Holds
-      summary: List holds this API key placed, newest first
-      security:
-        - bearerAuth: []
+      tags: [Holds]
+      summary: List holds
+      description: Returns the holds placed with your API key, newest first.
       parameters:
-        - name: page
-          in: query
-          schema: { type: integer, default: 1 }
+        - $ref: '#/components/parameters/Page'
         - name: limit
           in: query
-          schema: { type: integer, default: 10, maximum: 100 }
+          description: Holds per page.
+          schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
         - name: status
           in: query
-          schema:
-            type: string
-            enum: [ACTIVE, RELEASED, INVOICED, MEMO_OUT]
+          description: Only holds with this status. Takes one value.
+          schema: { $ref: '#/components/schemas/HoldStatus' }
       responses:
         '200':
-          description: Holds
+          description: A page of holds
+          headers:
+            X-CL-TransactionId: { $ref: '#/components/headers/TransactionId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: '#/components/schemas/HoldListResponse' }
+        '400':
+          description: A query parameter is invalid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                code: IMS-1000
+                description: 'status must be one of: ACTIVE, RELEASED, INVOICED, MEMO_OUT'
+                timestamp: '2026-12-27T10:15:30.000Z'
+                transactionId: tx-1798366530000-k3j9x2m1p
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+      x-codeSamples:
+        - lang: Shell
+          label: cURL
+          source: |
+            curl "https://api-dev.caratlogic.com/api/v1/inventory/holds?status=ACTIVE" \
+              -H "Authorization: Bearer $ACCESS_TOKEN"
+        - lang: JavaScript
+          label: Node.js SDK
+          source: |
+            const { data } = await client.holds.listHolds({ status: 'ACTIVE' });
+            console.log(data.holds, data.pagination.totalCount);
     post:
       operationId: createHold
-      tags:
-        - Holds
-      summary: Hold stones
-      security:
-        - bearerAuth: []
+      tags: [Holds]
+      summary: Place a hold
+      description: |
+        Holds one or more stones. Either every stone is held or none is: if one is not available, the whole request fails.
+
+        The account owner sets how many days your API key can hold stones for, and how many stones it can have on hold at once.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [items, duration]
-              properties:
-                items:
-                  type: array
-                  minItems: 1
+            schema: { $ref: '#/components/schemas/CreateHoldRequest' }
+            examples:
+              oneStone:
+                summary: One stone
+                value:
+                  items: [{ stockId: BX1564 }]
+                  duration: 2
+              severalStones:
+                summary: Several stones, one of them part of a parcel
+                value:
                   items:
-                    type: object
-                    required: [stockId]
-                    properties:
-                      stockId: { type: string }
-                      stoneType:
-                        type: string
-                        enum: [diamond, gem]
-                        description: Needed only when the same stock ID is both a diamond and a gem
-                      caratWeight:
-                        type: number
-                        description: Part of a parcel to hold. All available carats when left out
-                duration:
-                  type: integer
-                  minimum: 1
-                  description: Days to hold, up to this API key's limit
-                notes: { type: string, maxLength: 1000 }
-            example:
-              items: [{ stockId: BX1564 }]
-              duration: 2
+                    - { stockId: BX1564, stoneType: diamond }
+                    - { stockId: RB2041, stoneType: gem, caratWeight: 5.5 }
+                  duration: 3
+                  notes: For our Friday viewing
       responses:
         '201':
-          description: Hold placed
+          description: The stones are on hold
+          headers:
+            X-CL-TransactionId: { $ref: '#/components/headers/TransactionId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: '#/components/schemas/HoldResponse' }
+              example:
+                success: true
+                message: Hold created successfully
+                data:
+                  id: 6b2fa6536fd95335a6d9fcc0
+                  holdNumber: HL-0042
+                  status: ACTIVE
+                  duration: 2
+                  holdDate: '2026-12-27T10:15:30.000Z'
+                  expiresAt: '2026-12-29T23:59:59.999Z'
+                  items:
+                    - stockId: BX1564
+                      stoneType: diamond
+                      caratWeight: 1.52
+                      heldCaratWeight: 1.52
+                      status: ACTIVE
+                timestamp: '2026-12-27T10:15:30.000Z'
         '400':
-          description: A stone is not available, or the hold is over this API key's limits
+          description: The request is invalid, a stone is not available, or the hold is over your API key's limits
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                alreadyHeld:
+                  summary: Stone not available, or only part of a single stone or pair requested
+                  value:
+                    code: IMS-40249
+                    description: 'Stock ID BX1564: Hold carats must be greater than 0; single and pair stones must be held with their full carat weight'
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+                notEnoughCarats:
+                  summary: Not enough carats left in the parcel
+                  value:
+                    code: IMS-40242
+                    description: 'Stock ID RB2041: Not enough free carats to hold'
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+                stoneLimit:
+                  summary: Too many stones on hold
+                  value:
+                    code: IMS-40433
+                    description: This API key has reached its limit of stones on hold (3 of 3 used)
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+                durationLimit:
+                  summary: Hold too long
+                  value:
+                    code: IMS-1000
+                    description: This API key can hold stones for up to 3 day(s)
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+                ambiguous:
+                  summary: Stock ID is both a gem and a diamond
+                  value:
+                    code: IMS-1000
+                    description: 'These stock IDs match both a gem and a diamond; send stoneType with them: BX1564'
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+                duplicate:
+                  summary: Stock ID listed twice
+                  value:
+                    code: IMS-1000
+                    description: The same stock ID is listed twice
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '404':
-          description: This API key does not share one of the stock IDs
+          description: A stock ID does not exist, or is not shared with your API key. Nothing is held.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                code: IMS-40432
+                description: 'This API key does not share these stock IDs: BX9999'
+                timestamp: '2026-12-27T10:15:30.000Z'
+                transactionId: tx-1798366530000-k3j9x2m1p
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+      x-codeSamples:
+        - lang: Shell
+          label: cURL
+          source: |
+            curl https://api-dev.caratlogic.com/api/v1/inventory/holds \
+              -H "Authorization: Bearer $ACCESS_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d '{ "items": [{ "stockId": "BX1564" }], "duration": 2 }'
+        - lang: JavaScript
+          label: Node.js SDK
+          source: |
+            const { data: hold } = await client.holds.createHold({
+              requestBody: { items: [{ stockId: 'BX1564' }], duration: 2 },
+            });
+            console.log(hold.id, hold.expiresAt);
 
   /api/v1/inventory/holds/{holdId}:
     get:
       operationId: getHold
-      tags:
-        - Holds
-      summary: Get one hold this API key placed
-      security:
-        - bearerAuth: []
+      tags: [Holds]
+      summary: Get a hold
+      description: Returns one hold placed with your API key.
       parameters:
-        - name: holdId
-          in: path
-          required: true
-          schema: { type: string }
-          description: The hold's id
+        - $ref: '#/components/parameters/HoldId'
       responses:
         '200':
-          description: Hold
+          description: The hold
+          headers:
+            X-CL-TransactionId: { $ref: '#/components/headers/TransactionId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
           content:
             application/json:
-              schema: { type: object }
-        '404':
-          description: No such hold, or another API key placed it
+              schema: { $ref: '#/components/schemas/HoldResponse' }
+        '400': { $ref: '#/components/responses/InvalidHoldId' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/HoldNotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+      x-codeSamples:
+        - lang: Shell
+          label: cURL
+          source: |
+            curl https://api-dev.caratlogic.com/api/v1/inventory/holds/6b2fa6536fd95335a6d9fcc0 \
+              -H "Authorization: Bearer $ACCESS_TOKEN"
+        - lang: JavaScript
+          label: Node.js SDK
+          source: |
+            const { data: hold } = await client.holds.getHold({ holdId: '6b2fa6536fd95335a6d9fcc0' });
 
   /api/v1/inventory/holds/{holdId}/release:
     post:
       operationId: releaseHold
-      tags:
-        - Holds
-      summary: Release a hold this API key placed
-      security:
-        - bearerAuth: []
+      tags: [Holds]
+      summary: Release a hold
+      description: |
+        Releases every stone that is still on this hold, so others can buy them. This cannot be undone: to hold the stones again, place a new hold.
+
+        The request has no body.
       parameters:
-        - name: holdId
-          in: path
-          required: true
-          schema: { type: string }
-          description: The hold's id
+        - $ref: '#/components/parameters/HoldId'
       responses:
         '200':
-          description: Hold released
+          description: The hold is released
+          headers:
+            X-CL-TransactionId: { $ref: '#/components/headers/TransactionId' }
+            RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+            RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
           content:
             application/json:
-              schema: { type: object }
+              schema: { $ref: '#/components/schemas/HoldResponse' }
+              example:
+                success: true
+                message: Hold released successfully
+                data:
+                  id: 6b2fa6536fd95335a6d9fcc0
+                  holdNumber: HL-0042
+                  status: RELEASED
+                  duration: 2
+                  holdDate: '2026-12-27T10:15:30.000Z'
+                  expiresAt: '2026-12-29T23:59:59.999Z'
+                  releasedAt: '2026-12-28T08:00:00.000Z'
+                  items:
+                    - stockId: BX1564
+                      stoneType: diamond
+                      caratWeight: 1.52
+                      heldCaratWeight: 0
+                      status: RELEASED
+                      releasedAt: '2026-12-28T08:00:00.000Z'
+                timestamp: '2026-12-28T08:00:00.000Z'
         '400':
-          description: The hold is already closed
-        '404':
-          description: No such hold, or another API key placed it
+          description: The hold is already closed, or the hold ID is not valid
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              examples:
+                closed:
+                  summary: Hold already released, expired or converted
+                  value:
+                    code: IMS-40241
+                    description: Hold is no longer active
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+                invalidId:
+                  summary: Invalid hold ID
+                  value:
+                    code: IMS-1000
+                    description: Invalid hold ID format
+                    timestamp: '2026-12-27T10:15:30.000Z'
+                    transactionId: tx-1798366530000-k3j9x2m1p
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/HoldNotFound' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '502': { $ref: '#/components/responses/BadGateway' }
+        '504': { $ref: '#/components/responses/GatewayTimeout' }
+      x-codeSamples:
+        - lang: Shell
+          label: cURL
+          source: |
+            curl -X POST https://api-dev.caratlogic.com/api/v1/inventory/holds/6b2fa6536fd95335a6d9fcc0/release \
+              -H "Authorization: Bearer $ACCESS_TOKEN"
+        - lang: JavaScript
+          label: Node.js SDK
+          source: |
+            await client.holds.releaseHold({ holdId: '6b2fa6536fd95335a6d9fcc0' });
 
 components:
   securitySchemes:
     basicAuth:
       type: http
       scheme: basic
-      description: client_id as username, client_secret as password
+      description: Client ID as the username and client secret as the password. Used only to get an access token.
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+      description: The `access_token` from *Get an access token*.
+
+  headers:
+    TransactionId:
+      description: ID of this request. Quote it when you report a problem.
+      schema: { type: string, example: tx-1798366530000-k3j9x2m1p }
+    RateLimitLimit:
+      description: The most requests you can make in one burst.
+      schema: { type: integer, example: 100 }
+    RateLimitRemaining:
+      description: Requests you can make right now.
+      schema: { type: integer, example: 99 }
+
+  parameters:
+    Page:
+      name: page
+      in: query
+      description: Page number, starting at 1.
+      schema: { type: integer, minimum: 1, default: 1 }
+    StoneLimit:
+      name: limit
+      in: query
+      description: Stones per page.
+      schema: { type: integer, minimum: 1, maximum: 1000, default: 10 }
+    SortOrder:
+      name: sortOrder
+      in: query
+      description: Ascending or descending.
+      schema: { type: string, enum: [asc, desc], default: desc }
+    Search:
+      name: search
+      in: query
+      description: Stock ID contains this text. Case does not matter. Separate several with commas or spaces.
+      schema: { type: string, maxLength: 200, example: BX15 }
+    StockIds:
+      name: stockIds
+      in: query
+      description: Exact stock IDs. Case does not matter.
+      schema: { type: array, maxItems: 1000, items: { type: string, maxLength: 100 }, example: [BX1564, BX1565] }
+    Status:
+      name: status
+      in: query
+      description: Stock status.
+      schema: { type: array, items: { $ref: '#/components/schemas/StoneStatus' }, example: [in_stock] }
+    StockTypeFilter:
+      name: stockType
+      in: query
+      description: How the stone is sold.
+      schema: { type: array, items: { $ref: '#/components/schemas/StockType' } }
+    Shape:
+      name: shape
+      in: query
+      description: Shape contains this text. Case does not matter.
+      schema: { type: array, items: { type: string, maxLength: 100 }, example: [Round, Oval] }
+    CertificateType:
+      name: certificateType
+      in: query
+      description: Grading lab. Exact match, including case.
+      schema: { type: array, items: { type: string }, example: [GIA] }
+    CertificateValue:
+      name: certificateValue
+      in: query
+      description: Certificate number contains this text.
+      schema: { type: array, items: { type: string, maxLength: 200 } }
+    MinCaratWeight:
+      name: minCaratWeight
+      in: query
+      description: Lowest carat weight in stock, counting carats on hold.
+      schema: { type: number, minimum: 0, example: 1 }
+    MaxCaratWeight:
+      name: maxCaratWeight
+      in: query
+      description: Highest carat weight in stock, counting carats on hold.
+      schema: { type: number, minimum: 0 }
+    MinTotalCarat:
+      name: minTotalCarat
+      in: query
+      description: Lowest total carat weight, counting carats on hold and out on memo.
+      schema: { type: number, minimum: 0 }
+    MaxTotalCarat:
+      name: maxTotalCarat
+      in: query
+      description: Highest total carat weight, counting carats on hold and out on memo.
+      schema: { type: number, minimum: 0 }
+    MinLength:
+      name: minLength
+      in: query
+      description: Shortest length, in millimetres.
+      schema: { type: number, minimum: 0 }
+    MaxLength:
+      name: maxLength
+      in: query
+      description: Longest length, in millimetres.
+      schema: { type: number, minimum: 0 }
+    MinBreadth:
+      name: minBreadth
+      in: query
+      description: Smallest breadth, in millimetres.
+      schema: { type: number, minimum: 0 }
+    MaxBreadth:
+      name: maxBreadth
+      in: query
+      description: Largest breadth, in millimetres.
+      schema: { type: number, minimum: 0 }
+    MinDepth:
+      name: minDepth
+      in: query
+      description: Smallest depth, in millimetres.
+      schema: { type: number, minimum: 0 }
+    MaxDepth:
+      name: maxDepth
+      in: query
+      description: Largest depth, in millimetres.
+      schema: { type: number, minimum: 0 }
+    CreatedAtFrom:
+      name: createdAtFrom
+      in: query
+      description: Added to stock on or after this day.
+      schema: { type: string, format: date }
+    CreatedAtTo:
+      name: createdAtTo
+      in: query
+      description: Added to stock on or before this day.
+      schema: { type: string, format: date }
+    UpdatedAtFrom:
+      name: updatedAtFrom
+      in: query
+      description: Changed on or after this day. Use it to fetch only what changed since your last sync.
+      schema: { type: string, format: date }
+    UpdatedAtTo:
+      name: updatedAtTo
+      in: query
+      description: Changed on or before this day.
+      schema: { type: string, format: date }
+    StockId:
+      name: stockId
+      in: path
+      required: true
+      description: The stone's stock ID. Case does not matter. URL-encode it if it contains `/` or spaces.
+      schema: { type: string, example: BX1564 }
+    HoldId:
+      name: holdId
+      in: path
+      required: true
+      description: The hold's `id`, not its `holdNumber`.
+      schema: { type: string, pattern: '^[0-9a-fA-F]{24}$', example: 6b2fa6536fd95335a6d9fcc0 }
+
+  responses:
+    InvalidStoneQuery:
+      description: A query parameter is invalid, or uses a field your API key does not receive
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            filterNotAllowed:
+              summary: Filter not available to your API key
+              value:
+                code: IMS-1000
+                description: 'This API key cannot filter by: certificateType'
+                timestamp: '2026-12-27T10:15:30.000Z'
+                transactionId: tx-1798366530000-k3j9x2m1p
+            sortNotAllowed:
+              summary: Sort not available to your API key
+              value:
+                code: IMS-1000
+                description: 'This API key cannot sort by: pricing.sellingPricePerCarat'
+                timestamp: '2026-12-27T10:15:30.000Z'
+                transactionId: tx-1798366530000-k3j9x2m1p
+            invalidValue:
+              summary: Invalid value
+              value:
+                code: IMS-1000
+                description: Limit cannot exceed 1000
+                timestamp: '2026-12-27T10:15:30.000Z'
+                transactionId: tx-1798366530000-k3j9x2m1p
+    InvalidHoldId:
+      description: The hold ID is not valid
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: IMS-1000
+            description: Invalid hold ID format
+            timestamp: '2026-12-27T10:15:30.000Z'
+            transactionId: tx-1798366530000-k3j9x2m1p
+    Unauthorized:
+      description: The access token is missing, invalid or expired
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            invalid:
+              summary: Invalid or expired token
+              value:
+                code: UNAUTHORIZED
+                description: Invalid or expired token
+                timestamp: '2026-12-27T10:15:30.000Z'
+                transactionId: tx-1798366530000-k3j9x2m1p
+            missing:
+              summary: No token sent
+              value:
+                code: UNAUTHORIZED
+                description: Missing or invalid Authorization header
+                timestamp: '2026-12-27T10:15:30.000Z'
+                transactionId: tx-1798366530000-k3j9x2m1p
+    Forbidden:
+      description: Your API key is not allowed to call this endpoint
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: FORBIDDEN
+            description: You do not have permission to access this endpoint
+            timestamp: '2026-12-27T10:15:30.000Z'
+            transactionId: tx-1798366530000-k3j9x2m1p
+    HoldNotFound:
+      description: The hold does not exist, or was placed with another API key
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: IMS-40431
+            description: Hold not found
+            timestamp: '2026-12-27T10:15:30.000Z'
+            transactionId: tx-1798366530000-k3j9x2m1p
+    TooManyRequests:
+      description: Too many requests. Wait for the number of seconds in `Retry-After`.
+      headers:
+        Retry-After:
+          description: Seconds to wait before the next request.
+          schema: { type: integer, example: 6 }
+        RateLimit-Limit: { $ref: '#/components/headers/RateLimitLimit' }
+        RateLimit-Remaining: { $ref: '#/components/headers/RateLimitRemaining' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: RATE_LIMIT_EXCEEDED
+            description: Rate limit exceeded. Too many requests.
+            timestamp: '2026-12-27T10:15:30.000Z'
+            transactionId: tx-1798366530000-k3j9x2m1p
+    InternalError:
+      description: Unexpected error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: INTERNAL_ERROR
+            description: Internal server error
+            timestamp: '2026-12-27T10:15:30.000Z'
+            transactionId: tx-1798366530000-k3j9x2m1p
+    BadGateway:
+      description: The service behind the API is unavailable
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: BAD_GATEWAY
+            description: Backend service unavailable
+            timestamp: '2026-12-27T10:15:30.000Z'
+            transactionId: tx-1798366530000-k3j9x2m1p
+    GatewayTimeout:
+      description: The service behind the API took too long
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            code: GATEWAY_TIMEOUT
+            description: Backend service timeout
+            timestamp: '2026-12-27T10:15:30.000Z'
+            transactionId: tx-1798366530000-k3j9x2m1p
+
+  schemas:
+    Error:
+      type: object
+      required: [code, description, timestamp]
+      properties:
+        code:
+          type: string
+          description: Identifies the error. Use it in your program.
+          example: IMS-1000
+        description:
+          type: string
+          description: What went wrong, for people to read. The wording can change.
+          example: Limit cannot exceed 1000
+        timestamp: { type: string, format: date-time, example: '2026-12-27T10:15:30.000Z' }
+        transactionId:
+          type: string
+          description: ID of this request. Quote it when you report a problem.
+          example: tx-1798366530000-k3j9x2m1p
+
+    TokenRequest:
+      type: object
+      required: [grant_type]
+      properties:
+        grant_type:
+          type: string
+          enum: [client_credentials]
+          description: Always `client_credentials`.
+    Token:
+      type: object
+      required: [access_token, token_type, expires_in, expires_at]
+      properties:
+        access_token:
+          type: string
+          description: 'Send it as `Authorization: Bearer <access_token>`.'
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ0eXBlIjoiY2xpZW50X2FwaSJ9.c2lnbmF0dXJl
+        token_type: { type: string, enum: [Bearer] }
+        expires_in:
+          type: integer
+          description: Seconds until the token expires.
+          example: 21599
+        expires_at:
+          type: integer
+          description: When the token expires, as a Unix timestamp in seconds.
+          example: 1798388130
+
+    StoneStatus:
+      type: string
+      enum: [in_stock, out_of_stock, returned, sold, memo_out, hold, split, merge]
+      description: |
+        - `in_stock`: available
+        - `hold`: on hold for a customer
+        - `memo_out`: out on memo
+        - `sold`: sold
+        - `returned`: returned
+        - `out_of_stock`: no longer in stock
+        - `split`, `merge`: replaced by other stock IDs when a parcel was divided or combined
+    StockType:
+      type: string
+      enum: [single, pair, parcel, set]
+      description: One stone, a matched pair, a parcel of stones, or a set.
+    DiamondType:
+      type: string
+      enum: [Natural, Lab-Grown]
+    MeasurementRange:
+      type: object
+      description: One value in `from`, or a range when `to` is set too.
+      properties:
+        from: { type: number, nullable: true, example: 7.38 }
+        to: { type: number, nullable: true, example: 7.42 }
+    Measurements:
+      type: object
+      description: Dimensions in millimetres.
+      properties:
+        length: { $ref: '#/components/schemas/MeasurementRange' }
+        breadth: { $ref: '#/components/schemas/MeasurementRange' }
+        depth: { $ref: '#/components/schemas/MeasurementRange' }
+    MediaUrls:
+      type: object
+      required: [urls]
+      properties:
+        urls:
+          type: array
+          items: { type: string, format: uri }
+          example: ['https://example.com/media/BX1564-1.jpg']
+    Certificate:
+      type: object
+      properties:
+        type: { type: string, description: Grading lab., example: GIA }
+        value: { type: string, description: Certificate number., example: '2141438171' }
+        files: { $ref: '#/components/schemas/MediaUrls' }
+    StonePricing:
+      type: object
+      properties:
+        sellingPricePerCarat:
+          type: number
+          nullable: true
+          description: Your price per carat. `null` when the stone has no price.
+          example: 6200
+    Warehouse:
+      type: object
+      properties:
+        name: { type: string, example: Antwerp }
+    Supplier:
+      type: object
+      properties:
+        companyName: { type: string, example: Example Diamonds BV }
+        contactName: { type: string, example: Sam Peters }
+
+    Diamond:
+      type: object
+      description: Only `diamondId` is always present. The other fields depend on your API key.
+      required: [diamondId]
+      properties:
+        diamondId: { type: string, description: Stock ID., example: BX1564 }
+        diamondType: { $ref: '#/components/schemas/DiamondType' }
+        stockType: { $ref: '#/components/schemas/StockType' }
+        status: { $ref: '#/components/schemas/StoneStatus' }
+        shape: { type: string, example: Round }
+        caratWeight:
+          type: number
+          description: Carats free to buy or hold now. `0` while the stone is on hold or out on memo; use `totalCarat` for its weight.
+          example: 1.52
+        totalCarat:
+          type: number
+          description: Total carats, counting those on hold and out on memo.
+          example: 1.52
+        normal:
+          type: object
+          description: Colour of a white diamond.
+          properties:
+            colorGrade: { type: string, example: E }
+        fancy:
+          type: object
+          description: Colour of a fancy colour diamond.
+          properties:
+            color: { type: string, example: Yellow }
+            intensity: { type: string, example: Fancy }
+            overtone: { type: string, example: Greenish }
+        clarity: { type: string, example: VS1 }
+        cut: { type: string, example: Excellent }
+        polish: { type: string, example: Excellent }
+        symmetry: { type: string, example: Excellent }
+        fluorescence:
+          type: object
+          properties:
+            intensity: { type: string, example: None }
+            color: { type: string, example: Blue }
+        measurements:
+          type: array
+          description: One entry per stone, so a pair can have two.
+          items: { $ref: '#/components/schemas/Measurements' }
+        depthPercentage: { type: number, example: 61.8 }
+        tablePercentage: { type: number, example: 57 }
+        ratio: { type: number, nullable: true, description: Length divided by width., example: 1.01 }
+        pricing: { $ref: '#/components/schemas/StonePricing' }
+        totalSellingPrice:
+          type: number
+          nullable: true
+          description: Your price for the total carats. `null` when the stone has no price.
+          example: 9424
+        currency: { type: string, description: Currency of the prices., example: USD }
+        rapnet:
+          type: object
+          properties:
+            discount:
+              type: number
+              description: Percentage below the RapNet list price. Negative means above it.
+              example: 32
+        certificates:
+          type: array
+          items: { $ref: '#/components/schemas/Certificate' }
+        images: { $ref: '#/components/schemas/MediaUrls' }
+        videos: { $ref: '#/components/schemas/MediaUrls' }
+        warehouse: { $ref: '#/components/schemas/Warehouse' }
+        supplier: { $ref: '#/components/schemas/Supplier' }
+        purchaseDate: { type: string, format: date-time, nullable: true }
+        notes: { type: string }
+      example: &diamond
+        diamondId: BX1564
+        diamondType: Natural
+        stockType: single
+        status: in_stock
+        shape: Round
+        caratWeight: 1.52
+        totalCarat: 1.52
+        normal: { colorGrade: E }
+        clarity: VS1
+        cut: Excellent
+        polish: Excellent
+        symmetry: Excellent
+        fluorescence: { intensity: None }
+        measurements:
+          - length: { from: 7.38 }
+            breadth: { from: 7.42 }
+            depth: { from: 4.57 }
+        depthPercentage: 61.8
+        tablePercentage: 57
+        ratio: 1.01
+        pricing: { sellingPricePerCarat: 6200 }
+        totalSellingPrice: 9424
+        currency: USD
+        certificates:
+          - type: GIA
+            value: '2141438171'
+            files: { urls: ['https://example.com/certificates/2141438171.pdf'] }
+        images: { urls: ['https://example.com/media/BX1564-1.jpg'] }
+        videos: { urls: [] }
+
+    Gem:
+      type: object
+      description: Only `gemId` is always present. The other fields depend on your API key.
+      required: [gemId]
+      properties:
+        gemId: { type: string, description: Stock ID., example: RB2041 }
+        gemType: { type: string, example: Ruby }
+        stockType: { $ref: '#/components/schemas/StockType' }
+        status: { $ref: '#/components/schemas/StoneStatus' }
+        shape: { type: string, example: Oval }
+        caratWeight:
+          type: number
+          description: Carats free to buy or hold now. `0` while the stone is on hold or out on memo; use `totalCarat` for its weight.
+          example: 2.05
+        totalCarat:
+          type: number
+          description: Total carats, counting those on hold and out on memo.
+          example: 2.05
+        originCountry: { type: string, description: Country of origin., example: Mozambique }
+        color: { type: string, example: Red }
+        clarity: { type: string, description: Quality grade., example: AAA }
+        treatment: { type: string, example: Heated }
+        treatmentNotes: { type: string, example: Minor residue }
+        measurements:
+          type: array
+          description: One entry per stone, so a pair can have two.
+          items: { $ref: '#/components/schemas/Measurements' }
+        ratio: { type: number, nullable: true, description: Length divided by width., example: 1.24 }
+        pricing: { $ref: '#/components/schemas/StonePricing' }
+        totalSellingPrice:
+          type: number
+          nullable: true
+          description: Your price for the total carats. `null` when the stone has no price.
+          example: 3690
+        currency: { type: string, description: Currency of the prices., example: USD }
+        certificates:
+          type: array
+          items: { $ref: '#/components/schemas/Certificate' }
+        images: { $ref: '#/components/schemas/MediaUrls' }
+        videos: { $ref: '#/components/schemas/MediaUrls' }
+        warehouse: { $ref: '#/components/schemas/Warehouse' }
+        supplier: { $ref: '#/components/schemas/Supplier' }
+        purchaseDate: { type: string, format: date-time, nullable: true }
+        notes: { type: string }
+      example: &gem
+        gemId: RB2041
+        gemType: Ruby
+        stockType: single
+        status: in_stock
+        shape: Oval
+        caratWeight: 2.05
+        totalCarat: 2.05
+        originCountry: Mozambique
+        color: Red
+        clarity: AAA
+        treatment: Heated
+        measurements:
+          - length: { from: 8.9 }
+            breadth: { from: 7.2 }
+            depth: { from: 4.1 }
+        ratio: 1.24
+        pricing: { sellingPricePerCarat: 1800 }
+        totalSellingPrice: 3690
+        currency: USD
+        certificates:
+          - type: GRS
+            value: GRS2026-014512
+            files: { urls: ['https://example.com/certificates/GRS2026-014512.pdf'] }
+        images: { urls: ['https://example.com/media/RB2041-1.jpg'] }
+        videos: { urls: [] }
+
+    StonePagination:
+      type: object
+      required: [total, page, limit, totalPages, hasNextPage, hasPrevPage]
+      properties:
+        total: { type: integer, description: 'Stones that match, on all pages.' }
+        page: { type: integer, description: This page. }
+        limit: { type: integer, description: Stones per page. }
+        totalPages: { type: integer }
+        hasNextPage: { type: boolean }
+        hasPrevPage: { type: boolean }
+      example: &stonePagination { total: 248, page: 1, limit: 20, totalPages: 13, hasNextPage: true, hasPrevPage: false }
+    HoldPagination:
+      type: object
+      required: [totalCount, currentPage, limit, totalPages, hasNextPage, hasPrevPage]
+      properties:
+        totalCount: { type: integer, description: 'Holds that match, on all pages.' }
+        currentPage: { type: integer, description: This page. }
+        limit: { type: integer, description: Holds per page. }
+        totalPages: { type: integer }
+        hasNextPage: { type: boolean }
+        hasPrevPage: { type: boolean }
+      example: &holdPagination { currentPage: 1, totalPages: 1, totalCount: 1, limit: 10, hasNextPage: false, hasPrevPage: false }
+
+    DiamondListResponse:
+      type: object
+      required: [success, message, data, timestamp]
+      properties:
+        success: { type: boolean, description: Always `true`. }
+        message: { type: string }
+        data:
+          type: object
+          required: [diamonds, pagination]
+          properties:
+            diamonds: { type: array, items: { $ref: '#/components/schemas/Diamond' } }
+            pagination: { $ref: '#/components/schemas/StonePagination' }
+        timestamp: { type: string, format: date-time }
+      example:
+        success: true
+        message: Diamond inventory list retrieved successfully
+        data: { diamonds: [*diamond], pagination: *stonePagination }
+        timestamp: '2026-12-27T10:15:30.000Z'
+    DiamondResponse:
+      type: object
+      required: [success, message, data, timestamp]
+      properties:
+        success: { type: boolean, description: Always `true`. }
+        message: { type: string }
+        data: { $ref: '#/components/schemas/Diamond' }
+        timestamp: { type: string, format: date-time }
+      example:
+        success: true
+        message: Diamond inventory retrieved successfully
+        data: *diamond
+        timestamp: '2026-12-27T10:15:30.000Z'
+    GemListResponse:
+      type: object
+      required: [success, message, data, timestamp]
+      properties:
+        success: { type: boolean, description: Always `true`. }
+        message: { type: string }
+        data:
+          type: object
+          required: [gems, pagination]
+          properties:
+            gems: { type: array, items: { $ref: '#/components/schemas/Gem' } }
+            pagination: { $ref: '#/components/schemas/StonePagination' }
+        timestamp: { type: string, format: date-time }
+      example:
+        success: true
+        message: Gem inventory list retrieved successfully
+        data: { gems: [*gem], pagination: *stonePagination }
+        timestamp: '2026-12-27T10:15:30.000Z'
+    GemResponse:
+      type: object
+      required: [success, message, data, timestamp]
+      properties:
+        success: { type: boolean, description: Always `true`. }
+        message: { type: string }
+        data: { $ref: '#/components/schemas/Gem' }
+        timestamp: { type: string, format: date-time }
+      example:
+        success: true
+        message: Gem inventory retrieved successfully
+        data: *gem
+        timestamp: '2026-12-27T10:15:30.000Z'
+
+    HoldStatus:
+      type: string
+      enum: [ACTIVE, RELEASED, INVOICED, MEMO_OUT]
+    CreateHoldRequest:
+      type: object
+      required: [items, duration]
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 500
+          description: The stones to hold. List each stock ID once.
+          items: { $ref: '#/components/schemas/CreateHoldItem' }
+        duration:
+          type: integer
+          minimum: 1
+          maximum: 30
+          description: |
+            Days to hold the stones. Your API key's own limit can be lower than 30.
+            The hold lasts to the end of the last day in the account owner's time zone.
+          example: 2
+        notes:
+          type: string
+          maxLength: 1000
+          description: A note for the account owner. It is not returned in responses.
+    CreateHoldItem:
+      type: object
+      required: [stockId]
+      properties:
+        stockId: { type: string, maxLength: 100, description: Case does not matter., example: BX1564 }
+        stoneType:
+          type: string
+          enum: [diamond, gem]
+          description: Needed only when the same stock ID is both a diamond and a gem.
+        caratWeight:
+          type: number
+          minimum: 0
+          exclusiveMinimum: true
+          description: |
+            Carats to hold from a parcel or set. Leave it out to hold everything available.
+            A single stone or a pair can only be held whole.
+    HoldItem:
+      type: object
+      required: [stockId, stoneType, caratWeight, heldCaratWeight, status]
+      properties:
+        stockId: { type: string, example: BX1564 }
+        stoneType: { type: string, enum: [diamond, gem] }
+        caratWeight: { type: number, description: Carats held when the hold was placed., example: 1.52 }
+        heldCaratWeight: { type: number, description: Carats still on hold. `0` once the item is closed., example: 1.52 }
+        status: { $ref: '#/components/schemas/HoldStatus' }
+        releasedAt: { type: string, format: date-time, nullable: true, description: When the item was released. }
+    Hold:
+      type: object
+      required: [id, holdNumber, status, duration, holdDate, expiresAt, items]
+      properties:
+        id: { type: string, description: Use it to get or release the hold., example: 6b2fa6536fd95335a6d9fcc0 }
+        holdNumber: { type: string, description: Number the account owner sees in CaratLogic., example: HL-0042 }
+        status: { $ref: '#/components/schemas/HoldStatus' }
+        duration:
+          type: integer
+          nullable: true
+          description: Days. `null` if the account owner made the hold permanent.
+          example: 2
+        holdDate: { type: string, format: date-time, description: When the hold was placed. }
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the hold is released automatically. `null` if the account owner made it permanent.
+        releasedAt: { type: string, format: date-time, nullable: true, description: When the hold was closed. }
+        items: { type: array, items: { $ref: '#/components/schemas/HoldItem' } }
+      example: &hold
+        id: 6b2fa6536fd95335a6d9fcc0
+        holdNumber: HL-0042
+        status: ACTIVE
+        duration: 2
+        holdDate: '2026-12-27T10:15:30.000Z'
+        expiresAt: '2026-12-29T23:59:59.999Z'
+        items:
+          - stockId: BX1564
+            stoneType: diamond
+            caratWeight: 1.52
+            heldCaratWeight: 1.52
+            status: ACTIVE
+    HoldListResponse:
+      type: object
+      required: [success, message, data, timestamp]
+      properties:
+        success: { type: boolean, description: Always `true`. }
+        message: { type: string }
+        data:
+          type: object
+          required: [holds, pagination]
+          properties:
+            holds: { type: array, items: { $ref: '#/components/schemas/Hold' } }
+            pagination: { $ref: '#/components/schemas/HoldPagination' }
+        timestamp: { type: string, format: date-time }
+      example:
+        success: true
+        message: Hold list retrieved successfully
+        data: { holds: [*hold], pagination: *holdPagination }
+        timestamp: '2026-12-27T10:15:30.000Z'
+    HoldResponse:
+      type: object
+      required: [success, message, data, timestamp]
+      properties:
+        success: { type: boolean, description: Always `true`. }
+        message: { type: string }
+        data: { $ref: '#/components/schemas/Hold' }
+        timestamp: { type: string, format: date-time }
+      example:
+        success: true
+        message: Hold retrieved successfully
+        data: *hold
+        timestamp: '2026-12-27T10:15:30.000Z'

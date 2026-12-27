@@ -1,19 +1,33 @@
 {
-  "name": "caratlogic-node-sdk",
+  "name": "@caratlogic/node-sdk",
   "version": "2.0.0",
-  "description": "CaratLogic API client for Node.js",
+  "description": "Official Node.js SDK for the CaratLogic API: read live diamond and gem inventory, and place stones on hold",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
-  "files": ["dist"],
-  "engines": { "node": ">=18" },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "sync-spec": "cp ../caratlogic-api-gateway/openapi/openapi.yaml openapi/openapi.yaml",
-    "generate": "openapi --input openapi/openapi.yaml --output generated --client axios --useOptions --name Api",
+    "generate": "openapi --input openapi/openapi.yaml --output generated --client axios --useOptions --useUnionTypes --name Api",
     "build": "npm run generate && tsc",
     "test": "node --test test/*.test.js",
     "prepublishOnly": "npm run build && npm test"
   },
-  "keywords": ["caratlogic", "api", "sdk"],
+  "keywords": [
+    "caratlogic",
+    "diamonds",
+    "gems",
+    "gemstones",
+    "jewelry",
+    "inventory",
+    "api",
+    "sdk",
+    "typescript"
+  ],
   "license": "ISC",
   "dependencies": {
     "axios": "^1.6.0",
@@ -23,5 +37,17 @@
     "@types/node": "^20.0.0",
     "openapi-typescript-codegen": "^0.30.0",
     "typescript": "^5.3.2"
+  },
+  "homepage": "https://caratlogic.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/caratlogic/caratlogic-node-sdk.git"
+  },
+  "bugs": {
+    "email": "hello@caratlogic.com"
+  },
+  "author": "CaratLogic <hello@caratlogic.com> (https://caratlogic.com)",
+  "publishConfig": {
+    "access": "public"
   }
 }
