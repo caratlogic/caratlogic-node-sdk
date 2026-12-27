@@ -10,6 +10,7 @@ servers:
 paths:
   /oauth/token:
     post:
+      operationId: getToken
       tags:
         - Auth
       summary: Get access token
@@ -44,6 +45,7 @@ paths:
 
   /api/v1/inventory/gem:
     get:
+      operationId: listGems
       tags:
         - Inventory
       summary: Get gem inventory
@@ -167,8 +169,32 @@ paths:
             application/json:
               schema: { type: object }
 
+  /api/v1/inventory/gem/{stockId}:
+    get:
+      operationId: getGem
+      tags:
+        - Inventory
+      summary: Get one gem by stock ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: stockId
+          in: path
+          required: true
+          schema: { type: string }
+          description: Stock ID
+      responses:
+        '200':
+          description: Gem
+          content:
+            application/json:
+              schema: { type: object }
+        '404':
+          description: No such gem, or this API key does not share it
+
   /api/v1/inventory/diamond:
     get:
+      operationId: listDiamonds
       tags:
         - Inventory
       summary: Get diamond inventory
@@ -300,6 +326,152 @@ paths:
           content:
             application/json:
               schema: { type: object }
+
+  /api/v1/inventory/diamond/{stockId}:
+    get:
+      operationId: getDiamond
+      tags:
+        - Inventory
+      summary: Get one diamond by stock ID
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: stockId
+          in: path
+          required: true
+          schema: { type: string }
+          description: Stock ID
+      responses:
+        '200':
+          description: Diamond
+          content:
+            application/json:
+              schema: { type: object }
+        '404':
+          description: No such diamond, or this API key does not share it
+
+  /api/v1/inventory/holds:
+    get:
+      operationId: listHolds
+      tags:
+        - Holds
+      summary: List holds this API key placed, newest first
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 10, maximum: 100 }
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [ACTIVE, RELEASED, INVOICED, MEMO_OUT]
+      responses:
+        '200':
+          description: Holds
+          content:
+            application/json:
+              schema: { type: object }
+    post:
+      operationId: createHold
+      tags:
+        - Holds
+      summary: Hold stones
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items, duration]
+              properties:
+                items:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: object
+                    required: [stockId]
+                    properties:
+                      stockId: { type: string }
+                      stoneType:
+                        type: string
+                        enum: [diamond, gem]
+                        description: Needed only when the same stock ID is both a diamond and a gem
+                      caratWeight:
+                        type: number
+                        description: Part of a parcel to hold. All available carats when left out
+                duration:
+                  type: integer
+                  minimum: 1
+                  description: Days to hold, up to this API key's limit
+                notes: { type: string, maxLength: 1000 }
+            example:
+              items: [{ stockId: BX1564 }]
+              duration: 2
+      responses:
+        '201':
+          description: Hold placed
+          content:
+            application/json:
+              schema: { type: object }
+        '400':
+          description: A stone is not available, or the hold is over this API key's limits
+        '404':
+          description: This API key does not share one of the stock IDs
+
+  /api/v1/inventory/holds/{holdId}:
+    get:
+      operationId: getHold
+      tags:
+        - Holds
+      summary: Get one hold this API key placed
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: holdId
+          in: path
+          required: true
+          schema: { type: string }
+          description: The hold's id
+      responses:
+        '200':
+          description: Hold
+          content:
+            application/json:
+              schema: { type: object }
+        '404':
+          description: No such hold, or another API key placed it
+
+  /api/v1/inventory/holds/{holdId}/release:
+    post:
+      operationId: releaseHold
+      tags:
+        - Holds
+      summary: Release a hold this API key placed
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: holdId
+          in: path
+          required: true
+          schema: { type: string }
+          description: The hold's id
+      responses:
+        '200':
+          description: Hold released
+          content:
+            application/json:
+              schema: { type: object }
+        '400':
+          description: The hold is already closed
+        '404':
+          description: No such hold, or another API key placed it
 
 components:
   securitySchemes:

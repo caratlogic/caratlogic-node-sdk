@@ -1,7 +1,3 @@
-export { CaratLogicClient } from './CaratLogicClient';
-export type {
-  CaratLogicClientOptions,
-  TokenResponse,
-  GetGemsParams,
-  GetDiamondsParams,
-} from './CaratLogicClient';
+export { CaratLogicClient } from './client';
+export type { CaratLogicClientOptions } from './client';
+export { ApiError } from '../generated';

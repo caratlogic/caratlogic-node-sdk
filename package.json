@@ -1,32 +1,27 @@
 {
   "name": "caratlogic-node-sdk",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "CaratLogic API client for Node.js",
   "main": "dist/src/index.js",
-  "module": "dist/esm/src/index.js",
   "types": "dist/src/index.d.ts",
-  "exports": {
-    ".": {
-      "import": "./dist/esm/src/index.js",
-      "require": "./dist/src/index.js",
-      "types": "./dist/src/index.d.ts"
-    }
-  },
+  "files": ["dist"],
+  "engines": { "node": ">=18" },
   "scripts": {
-    "generate": "openapi --input openapi/openapi.yaml --output generated --client axios",
-    "build": "npm run generate && tsc && tsc -p tsconfig.esm.json",
-    "prepublishOnly": "npm run build"
+    "sync-spec": "cp ../caratlogic-api-gateway/openapi/openapi.yaml openapi/openapi.yaml",
+    "generate": "openapi --input openapi/openapi.yaml --output generated --client axios --useOptions --name Api",
+    "build": "npm run generate && tsc",
+    "test": "node --test test/*.test.js",
+    "prepublishOnly": "npm run build && npm test"
   },
   "keywords": ["caratlogic", "api", "sdk"],
-  "author": "",
   "license": "ISC",
   "dependencies": {
-    "axios": "^1.6.0"
+    "axios": "^1.6.0",
+    "form-data": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "openapi-typescript-codegen": "^0.30.0",
     "typescript": "^5.3.2"
-  },
-  "files": ["dist", "README.md"]
+  }
 }
